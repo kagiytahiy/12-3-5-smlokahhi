@@ -1,0 +1,1184 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>泰雅語三上：smlokah hi (雲端測驗版)</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+    
+    <!-- 引入 mobile-drag-drop 讓平板完美支援 HTML5 拖曳 -->
+    <script src="https://cdn.jsdelivr.net/npm/mobile-drag-drop@3.0.0-rc.0/index.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/mobile-drag-drop@3.0.0-rc.0/scroll-behaviour.min.js"></script>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/mobile-drag-drop@3.0.0-rc.0/default.css">
+
+    <style>
+        body {
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-touch-callout: none;
+            touch-action: manipulation;
+            font-family: 'Helvetica Neue', 'Microsoft JhengHei', sans-serif;
+            background-color: #eef2ff;
+        }
+
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            25% { transform: translateX(-8px); }
+            50% { transform: translateX(8px); }
+            75% { transform: translateX(-8px); }
+        }
+        .animate-shake { animation: shake 0.4s ease-in-out; }
+
+        @keyframes pop {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+            100% { transform: scale(1); }
+        }
+        .animate-pop { animation: pop 0.3s ease-out; }
+
+        @keyframes pulse-red {
+            0%, 100% { color: #ef4444; transform: scale(1); }
+            50% { color: #b91c1c; transform: scale(1.1); }
+        }
+        .animate-pulse-red { animation: pulse-red 1s infinite; }
+
+        /* A4 列印專用 CSS 樣式優化，確保擠進一頁並隱藏背景雜色 */
+        @media print {
+            @page {
+                size: A4;
+                margin: 12mm; /* 稍微縮小邊界以容納內容 */
+            }
+            body {
+                background: white !important;
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+            }
+            .hide-on-print {
+                display: none !important;
+            }
+            .print-fullscreen {
+                position: absolute !important;
+                top: 0 !important;
+                left: 0 !important;
+                width: 100% !important;
+                height: auto !important;
+                background: white !important;
+                z-index: 9999 !important;
+            }
+            .print-modal-content {
+                box-shadow: none !important;
+                border: none !important;
+                width: 100% !important;
+                max-width: 100% !important;
+                height: auto !important;
+                max-height: none !important;
+                overflow: visible !important;
+                padding: 0 !important;
+            }
+            .overflow-y-auto {
+                overflow: visible !important;
+            }
+            .fixed {
+                position: absolute !important;
+            }
+            
+            /* 讓每個學生的報表換頁 */
+            .page-break { 
+                page-break-after: always; 
+                break-after: page; 
+            }
+            
+            /* 壓縮表格行距以確保能塞入一張 A4 */
+            .print-section {
+                padding: 10px !important;
+                margin-bottom: 8px !important;
+                border: 1px solid #ddd !important;
+                border-radius: 0 !important;
+                box-shadow: none !important;
+            }
+            .print-section th, .print-section td {
+                padding: 4px 6px !important; 
+                font-size: 13px !important; /* 稍微縮小字體 */
+            }
+            .print-section h4 {
+                margin-bottom: 6px !important;
+                font-size: 16px !important;
+            }
+            * {
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel" data-type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, addDoc, onSnapshot, deleteDoc, doc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // =========================================================================
+        // 🚨🚨 部署到 GitHub Pages 必填：請將下方替換為您專屬的 Firebase 金鑰！ 🚨🚨
+        // =========================================================================
+        const myFirebaseConfig = {
+             apiKey: "AIzaSyCFniD6UO-g5bUgpNYuM3u-lU1G1XgCdho",
+  authDomain: "tayal-test.firebaseapp.com",
+  projectId: "tayal-test",
+  storageBucket: "tayal-test.firebasestorage.app",
+  messagingSenderId: "361377440623",
+  appId: "1:361377440623:web:1f9fa27e9b13948e0a7e9a",
+  measurementId: "G-T6LMB412RN"
+        };
+        // =========================================================================
+
+        let app, auth, db, appId;
+        try {
+            const isLocal = typeof __firebase_config === 'undefined';
+            const firebaseConfig = isLocal ? myFirebaseConfig : JSON.parse(__firebase_config);
+            
+            app = initializeApp(firebaseConfig);
+            auth = getAuth(app);
+            db = getFirestore(app);
+            appId = typeof __app_id !== 'undefined' ? __app_id : 'tayal-app-github-pages';
+        } catch (e) {
+            console.error("Firebase 初始化失敗:", e);
+        }
+
+        const { useState, useEffect, useRef } = React;
+
+        MobileDragDrop.polyfill({ dragImageTranslateOverride: MobileDragDrop.scrollBehaviourDragImageTranslateOverride });
+        window.addEventListener('touchmove', function() {}, {passive: false});
+
+        // ---------------- 教材資料 ----------------
+        const allVocabData = [
+            { id: 1, atayal: 'smlokah hi', zh: '鍛鍊身體 / 運動', icon: '🏃‍♂️' },
+            { id: 2, atayal: 'sozyan', zh: '喜歡(被動)', icon: '❤️' },
+            { id: 3, atayal: 'smoya', zh: '喜歡(主動)', icon: '👍' },
+            { id: 4, atayal: 'mari', zh: '球', icon: '🏀' },
+            { id: 5, atayal: 'tmmari', zh: '打球', icon: '⛹️' },
+            { id: 6, atayal: 'hmswa', zh: '為什麼', icon: '❓' },
+            { id: 7, atayal: 'thuyay', zh: '可以 / 能夠', icon: '✅' }
+        ];
+
+        const textData = [
+            { id: 1, zh: '你喜歡什麼運動？', parts: ['nanu', '_____', 'su', 'smlokah', 'hi?'], answer: 'sozyan', options: ['sozyan', 'smoya', 'hmswa'] },
+            { id: 2, zh: '我喜歡打球。', parts: ['_____', 'saku', 'tmmari.'], answer: 'smoya', options: ['smoya', 'thuyay', 'sozyan'] },
+            { id: 3, zh: '打球。', parts: ['smoya', 'saku', '_____', '.'], answer: 'tmmari', options: ['mari', 'tmmari', 'smlokah'] },
+            { id: 4, zh: '為什麼？', parts: ['_____', '?'], answer: 'hmswa', options: ['hmswa', 'thuyay', 'nanu'] },
+            { id: 5, zh: '因為打球可以使身體健康。', parts: ['pi', 'tmmari', 'ga', '_____', 'smlokah', 'hi', 'mu.'], answer: 'thuyay', options: ['thuyay', 'smoya', 'sozyan'] }
+        ];
+
+        const dragDropSentences = [
+            { id: 'b1', pre: 'nanu ', answer: 'sozyan', post: ' su smlokah hi?' },
+            { id: 'b2', pre: '', answer: 'smoya', post: ' saku ' },
+            { id: 'b3', pre: '', answer: 'tmmari', post: '.' },
+            { id: 'b4', pre: '', answer: 'hmswa', post: '?' },
+            { id: 'b5', pre: 'pi tmmari ga ', answer: 'thuyay', post: ' smlokah hi mu.' }
+        ];
+        const initialWordBank = ['sozyan', 'smoya', 'tmmari', 'hmswa', 'thuyay'];
+
+        // ---------------- 老師儀表板組件 ----------------
+        function TeacherDashboard({ goHome, user }) {
+            const [records, setRecords] = useState([]);
+            const [loading, setLoading] = useState(true);
+            const [exportMsg, setExportMsg] = useState('');
+            const [selectedRecord, setSelectedRecord] = useState(null);
+            const [isPrintingAll, setIsPrintingAll] = useState(false); // 新增：列印全部的狀態
+
+            useEffect(() => {
+                if (!user || !db) return;
+                
+                const scoresRef = collection(db, 'artifacts', appId, 'public', 'data', 'student_scores');
+                
+                const unsubscribe = onSnapshot(scoresRef, (snapshot) => {
+                    const data = [];
+                    snapshot.forEach(doc => data.push({ id: doc.id, ...doc.data() }));
+                    data.sort((a, b) => b.timestamp - a.timestamp);
+                    setRecords(data);
+                    setLoading(false);
+                }, (error) => {
+                    console.error("即時同步錯誤:", error);
+                    alert("⚠️ 老師專區讀取失敗！\n請確認 Firestore Database 的「安全規則 (Rules)」是否已允許讀寫。");
+                    setLoading(false);
+                });
+
+                return () => unsubscribe();
+            }, [user]);
+
+            const formatDate = (ts) => {
+                if (!ts) return '';
+                const d = new Date(ts);
+                return d.toLocaleString('zh-TW', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            };
+
+            const exportToCSV = () => {
+                if (records.length === 0) {
+                    setExportMsg('目前還沒有資料可以匯出喔！');
+                    setTimeout(() => setExportMsg(''), 3000);
+                    return;
+                }
+                let csvContent = "data:text/csv;charset=utf-8,\uFEFF";
+                csvContent += "學生姓名,總分(100),詞彙測驗(30),句型挑戰(30),課文實戰(40),交卷時間\n";
+
+                records.forEach(r => {
+                    const dateStr = formatDate(r.timestamp);
+                    csvContent += `${r.userName},${r.totalScore},${r.vocabScore},${r.textScore},${r.dragdropScore},${dateStr}\n`;
+                });
+
+                const encodedUri = encodeURI(csvContent);
+                const link = document.createElement("a");
+                link.setAttribute("href", encodedUri);
+                link.setAttribute("download", "泰雅語測驗成績單_smlokah_hi.csv");
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+            };
+
+            // 🌟 改變：刪除時改為輸入密碼 "660828"
+            const handleDelete = async (id, name) => {
+                const pass = window.prompt(`⚠️ 確定要刪除「${name}」的作答紀錄嗎？\n此動作無法復原！\n\n請輸入老師密碼來執行：`);
+                if (pass === "660828") {
+                    try {
+                        await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'student_scores', id));
+                        // 刪除成功不特別用 alert 吵老師，畫面會自動同步消失
+                    } catch (error) {
+                        console.error("刪除失敗", error);
+                        alert("刪除失敗，請檢查網路連線或權限。");
+                    }
+                } else if (pass !== null) {
+                    alert("密碼錯誤，取消刪除動作。");
+                }
+            };
+
+            return (
+                <>
+                    {/* 主要 Dashboard 畫面 - 在列印時隱藏 */}
+                    <div className="bg-white p-6 md:p-10 rounded-3xl shadow-xl border-t-8 border-indigo-600 relative hide-on-print">
+                        <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 border-b-2 border-indigo-50 pb-4 gap-4">
+                            <h2 className="text-2xl md:text-3xl font-black text-slate-800 flex items-center gap-3">
+                                👨‍🏫 老師專區：即時成績匯整
+                                <span className="relative flex h-3 w-3">
+                                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>
+                                  <span className="relative inline-flex rounded-full h-3 w-3 bg-green-500"></span>
+                                </span>
+                            </h2>
+                            <div className="flex flex-wrap gap-2 md:gap-4">
+                                {/* 🌟 新增：列印全部按鈕 */}
+                                <button 
+                                    onClick={() => {
+                                        if (records.length === 0) alert("目前沒有資料可以列印喔！");
+                                        else setIsPrintingAll(true);
+                                    }} 
+                                    className="bg-blue-100 text-blue-700 px-4 md:px-6 py-2 rounded-lg font-bold hover:bg-blue-200 shadow-sm active:scale-95 flex items-center gap-2"
+                                >
+                                    <span>🖨️</span> 列印全部
+                                </button>
+                                <button onClick={exportToCSV} className="bg-green-100 text-green-700 px-4 md:px-6 py-2 rounded-lg font-bold hover:bg-green-200 shadow-sm active:scale-95 flex items-center gap-2">
+                                    <span>📥</span> 匯出 CSV
+                                </button>
+                                <button onClick={goHome} className="bg-slate-100 text-slate-700 px-4 md:px-6 py-2 rounded-lg font-bold hover:bg-slate-200 shadow-sm active:scale-95">返回首頁</button>
+                            </div>
+                        </div>
+                        
+                        {exportMsg && <div className="absolute top-24 right-10 bg-red-100 text-red-600 px-4 py-2 rounded-lg font-bold animate-bounce">{exportMsg}</div>}
+
+                        {loading ? (
+                            <div className="text-center py-10 text-indigo-500 font-bold text-xl">正在同步雲端資料...</div>
+                        ) : (
+                            <div className="overflow-x-auto">
+                                <table className="w-full text-left border-collapse min-w-[800px]">
+                                    <thead>
+                                        <tr className="bg-indigo-50 text-indigo-800">
+                                            <th className="p-4 font-bold rounded-tl-lg">學生姓名</th>
+                                            <th className="p-4 font-bold">總分 (100)</th>
+                                            <th className="p-4 font-bold">詞彙 (30)</th>
+                                            <th className="p-4 font-bold">句型 (30)</th>
+                                            <th className="p-4 font-bold">實戰 (40)</th>
+                                            <th className="p-4 font-bold">交卷時間</th>
+                                            <th className="p-4 font-bold rounded-tr-lg text-center">操作</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {records.map(r => (
+                                            <tr key={r.id} className="border-b border-slate-100 hover:bg-indigo-50/50 transition-colors">
+                                                <td className="p-4 font-black text-slate-700 text-lg">{r.userName}</td>
+                                                <td className={`p-4 font-black text-xl ${r.totalScore === 100 ? 'text-green-600' : 'text-indigo-600'}`}>{r.totalScore}</td>
+                                                <td className="p-4 text-slate-600 font-medium">{r.vocabScore}</td>
+                                                <td className="p-4 text-slate-600 font-medium">{r.textScore}</td>
+                                                <td className="p-4 text-slate-600 font-medium">{r.dragdropScore}</td>
+                                                <td className="p-4 text-sm text-slate-500">{formatDate(r.timestamp)}</td>
+                                                <td className="p-4 text-center space-x-2 flex justify-center">
+                                                    <button 
+                                                        onClick={() => setSelectedRecord(r)}
+                                                        className="bg-sky-100 text-sky-700 px-3 py-1 rounded font-bold hover:bg-sky-200 text-sm transition-colors flex items-center"
+                                                    >
+                                                        🔍 詳情
+                                                    </button>
+                                                    <button 
+                                                        onClick={() => handleDelete(r.id, r.userName)}
+                                                        className="bg-red-100 text-red-600 px-3 py-1 rounded font-bold hover:bg-red-200 text-sm transition-colors flex items-center"
+                                                    >
+                                                        🗑️ 刪除
+                                                    </button>
+                                                </td>
+                                            </tr>
+                                        ))}
+                                        {records.length === 0 && (
+                                            <tr><td colSpan="7" className="p-10 text-center text-slate-500 font-bold text-lg">目前還沒有學生的測驗紀錄喔！</td></tr>
+                                        )}
+                                    </tbody>
+                                </table>
+                            </div>
+                        )}
+                    </div>
+
+                    {/* 詳細資料 Modal (印單一學生) - 擴充至全螢幕並隱藏按鈕 */}
+                    {selectedRecord && !isPrintingAll && (
+                        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50 backdrop-blur-sm print-fullscreen">
+                            <div className="bg-white rounded-3xl shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden print-modal-content">
+                                
+                                {/* 🌟 改變：列印時的標題區塊，確保學生名字無比清楚 */}
+                                <div className="bg-indigo-600 p-6 flex justify-between items-center text-white rounded-t-3xl border-b-4 border-indigo-800 print:bg-white print:text-black print:rounded-none print:border-black print:pb-4">
+                                    <div>
+                                        <h3 className="text-2xl font-black print:text-4xl print:mb-2">
+                                            <span className="hidden print:inline">學生姓名：</span>
+                                            {selectedRecord.userName}
+                                            <span className="print:hidden"> 的作答成績單</span>
+                                        </h3>
+                                        <p className="opacity-80 print:opacity-100 print:font-bold">測驗單元：泰雅語三上 3-5 smlokah hi (鍛鍊身體)</p>
+                                        <p className="opacity-80 print:opacity-100">交卷時間：{formatDate(selectedRecord.timestamp)}</p>
+                                    </div>
+                                    <div className="text-right bg-white/20 p-4 rounded-xl border border-white/30 backdrop-blur-md print:bg-transparent print:border-none print:p-0">
+                                        <p className="text-sm font-bold opacity-90 print:opacity-100 print:text-lg">測驗總分</p>
+                                        <p className="text-4xl font-black print:text-6xl">{selectedRecord.totalScore}<span className="text-lg font-bold opacity-80 print:opacity-100 print:text-2xl">/100</span></p>
+                                    </div>
+                                </div>
+                                
+                                {/* 作答明細內容區 */}
+                                <div className="p-6 overflow-y-auto flex-1 bg-slate-50 print:bg-white print:overflow-visible">
+                                    <DetailSection title="第一大題：詞彙測驗" score={selectedRecord.vocabScore} maxScore={30} details={selectedRecord.details?.vocab} />
+                                    <DetailSection title="第二大題：句型挑戰" score={selectedRecord.textScore} maxScore={30} details={selectedRecord.details?.text} />
+                                    <DetailSection title="第三大題：課文實戰" score={selectedRecord.dragdropScore} maxScore={40} details={selectedRecord.details?.dragdrop} />
+                                </div>
+
+                                {/* 按鈕區 - 在列印時自動隱藏 */}
+                                <div className="p-4 border-t bg-white flex justify-end gap-4 hide-on-print">
+                                    <button 
+                                        onClick={() => window.print()}
+                                        className="bg-indigo-600 text-white px-8 py-3 rounded-xl font-bold hover:bg-indigo-700 transition-colors flex items-center gap-2 shadow-sm"
+                                    >
+                                        🖨️ 列印 A4 (單人)
+                                    </button>
+                                    <button 
+                                        onClick={() => setSelectedRecord(null)}
+                                        className="bg-slate-200 text-slate-800 px-8 py-3 rounded-xl font-bold hover:bg-slate-300 transition-colors shadow-sm"
+                                    >
+                                        關閉視窗
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* 🌟 新增：列印全部學生的全螢幕覆蓋區塊 */}
+                    {isPrintingAll && (
+                        <div className="fixed inset-0 bg-white z-[10000] overflow-y-auto print-fullscreen">
+                            {/* 預覽模式上方的控制列 (列印時隱藏) */}
+                            <div className="sticky top-0 bg-slate-100 p-4 border-b hide-on-print flex justify-between items-center shadow-md z-10">
+                                <h3 className="text-xl font-bold text-slate-700">📃 預覽：列印全班成績單 (共 {records.length} 筆)</h3>
+                                <div className="flex gap-4">
+                                    <button onClick={() => window.print()} className="bg-indigo-600 text-white px-8 py-2 rounded-lg font-bold shadow hover:bg-indigo-700 flex items-center gap-2">
+                                        🖨️ 確認列印 (A4全班)
+                                    </button>
+                                    <button onClick={() => setIsPrintingAll(false)} className="bg-slate-300 text-slate-800 px-6 py-2 rounded-lg font-bold shadow hover:bg-slate-400">
+                                        返回
+                                    </button>
+                                </div>
+                            </div>
+
+                            {/* 自動將所有學生紀錄接續排出，並以 page-break-after 分頁 */}
+                            <div className="print-modal-content">
+                                {records.map((r, index) => (
+                                    <div key={r.id} className="page-break p-8 md:p-12 w-full max-w-5xl mx-auto bg-white border-b-8 border-slate-200 print:border-none">
+                                        
+                                        <div className="flex justify-between items-end border-b-4 border-black pb-4 mb-6">
+                                            <div>
+                                                <h1 className="text-3xl font-black text-slate-500 mb-2">泰雅語測驗專屬成績單</h1>
+                                                <h2 className="text-5xl font-black text-black">學生姓名：{r.userName}</h2>
+                                                <p className="text-slate-600 mt-4 font-bold text-lg">測驗單元：泰雅語三上 3-5 smlokah hi</p>
+                                                <p className="text-slate-600 mt-1">交卷時間：{formatDate(r.timestamp)}</p>
+                                            </div>
+                                            <div className="text-right">
+                                                <p className="text-xl font-bold text-slate-500">總分</p>
+                                                <p className="text-7xl font-black text-black">{r.totalScore}<span className="text-2xl text-slate-500">/100</span></p>
+                                            </div>
+                                        </div>
+
+                                        <div className="print:space-y-2 space-y-6">
+                                            <DetailSection title="第一大題：詞彙測驗" score={r.vocabScore} maxScore={30} details={r.details?.vocab} />
+                                            <DetailSection title="第二大題：句型挑戰" score={r.textScore} maxScore={30} details={r.details?.text} />
+                                            <DetailSection title="第三大題：課文實戰" score={r.dragdropScore} maxScore={40} details={r.details?.dragdrop} />
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+                </>
+            );
+        }
+
+        // 用於顯示詳細資料各區塊的輔助組件 (加上了 print-section 類別來套用壓縮樣式)
+        function DetailSection({ title, score, maxScore, details }) {
+            if (!details || details.length === 0) return (
+                <div className="print-section bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
+                    <h4 className="text-xl font-bold text-slate-800 mb-2 border-l-4 border-indigo-500 pl-3">{title} <span className="text-indigo-600 ml-2">({score}/{maxScore}分)</span></h4>
+                    <p className="text-slate-500 italic bg-slate-50 p-4 rounded-xl border border-slate-200">（此筆紀錄為舊版資料，無保留作答細節）</p>
+                </div>
+            );
+
+            return (
+                <div className="print-section bg-white p-6 rounded-2xl shadow-sm border border-slate-200 mb-4">
+                    <h4 className="text-xl font-bold text-slate-800 mb-4 border-l-4 border-indigo-500 pl-3 flex justify-between items-end">
+                        <span>{title}</span>
+                        <span className="text-indigo-600 text-lg">得分：{score} / {maxScore} 分</span>
+                    </h4>
+                    <div className="overflow-x-auto">
+                        <table className="w-full text-left text-sm border-collapse">
+                            <thead>
+                                <tr className="border-b-2 border-slate-200 text-slate-500 bg-slate-50">
+                                    <th className="py-2 px-3 w-1/2 rounded-tl-lg">題目</th>
+                                    <th className="py-2 px-2 text-center">學生的答案</th>
+                                    <th className="py-2 px-2 text-center">正確答案</th>
+                                    <th className="py-2 px-3 text-right rounded-tr-lg">結果</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {details.map((item, idx) => (
+                                    <tr key={idx} className="border-b border-slate-100 hover:bg-slate-50">
+                                        <td className="py-2 px-3 text-slate-700">{item.question}</td>
+                                        <td className={`py-2 px-2 text-center font-bold ${item.isCorrect ? 'text-green-600' : 'text-red-500'}`}>{item.userAnswer}</td>
+                                        <td className="py-2 px-2 text-center text-indigo-600">{item.correctAnswer}</td>
+                                        <td className="py-2 px-3 text-right text-lg">{item.isCorrect ? '✅' : '❌'}</td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            );
+        }
+
+        // ---------------- 主應用程式 ----------------
+        function App() {
+            const [currentView, setCurrentView] = useState('login'); 
+            const [userName, setUserName] = useState('');
+            const [nameError, setNameError] = useState('');
+            const [user, setUser] = useState(null);
+            
+            // 老師專區密碼狀態
+            const [teacherPassword, setTeacherPassword] = useState('');
+
+            // 狀態管理：分數與答題紀錄
+            const [scores, setScores] = useState({ vocab: 0, text: 0, dragdrop: 0 });
+            const [details, setDetails] = useState({ vocab: [], text: [], dragdrop: [] });
+            const [completed, setCompleted] = useState({ vocab: false, text: false, dragdrop: false });
+
+            // Firebase 登入認證
+            useEffect(() => {
+                if (!auth) return;
+                const initAuth = async () => {
+                    try {
+                        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                            await signInWithCustomToken(auth, __initial_auth_token);
+                        } else {
+                            await signInAnonymously(auth);
+                        }
+                    } catch (e) {
+                        console.error("Auth error", e);
+                        if(e.code === 'auth/admin-restricted-operation' || e.code === 'auth/operation-not-allowed') {
+                            alert("⚠️ Firebase 設定提醒：\n請前往 Firebase 的 Authentication > Sign-in method，將「匿名 (Anonymous)」登入功能開啟！");
+                        }
+                    }
+                };
+                initAuth();
+                const unsubscribe = onAuthStateChanged(auth, setUser);
+                return () => unsubscribe();
+            }, []);
+
+            const triggerConfetti = () => {
+                confetti({ particleCount: 200, spread: 100, origin: { y: 0.5 }, colors: ['#4f46e5', '#7c3aed', '#ec4899', '#3b82f6', '#10b981'] });
+            };
+
+            const handleLevelComplete = async (level, score, detailData) => {
+                const newScores = { ...scores, [level]: score };
+                const newCompleted = { ...completed, [level]: true };
+                
+                // 使用函數式的 setState 確保取得最新的 details
+                setDetails(prevDetails => {
+                    const newDetails = { ...prevDetails, [level]: detailData };
+                    setScores(newScores);
+                    setCompleted(newCompleted);
+                    setCurrentView('menu');
+                    triggerConfetti();
+
+                    if (newCompleted.vocab && newCompleted.text && newCompleted.dragdrop) {
+                        if (user && db) {
+                            try {
+                                const totalScore = newScores.vocab + newScores.text + newScores.dragdrop;
+                                const scoresRef = collection(db, 'artifacts', appId, 'public', 'data', 'student_scores');
+                                addDoc(scoresRef, {
+                                    userName: userName,
+                                    vocabScore: newScores.vocab,
+                                    textScore: newScores.text,
+                                    dragdropScore: newScores.dragdrop,
+                                    totalScore: totalScore,
+                                    details: newDetails, // 將作答細節一起存入 Firebase
+                                    timestamp: Date.now(),
+                                    userId: user.uid
+                                });
+                            } catch (err) {
+                                console.error("上傳成績失敗:", err);
+                                alert("⚠️ 成績上傳失敗！\n請確認您的 Firestore Database 是否有建立，並且「安全規則 (Rules)」是否設定為允許讀寫 (測試模式)。");
+                            }
+                        }
+                    }
+                    return newDetails;
+                });
+            };
+
+            const handleStartClick = () => {
+                if (userName.trim()) {
+                    setNameError('');
+                    setCurrentView('menu');
+                } else {
+                    setNameError('⚠️ 請輸入姓名才能開始測驗哦！');
+                }
+            };
+
+            // 登入畫面
+            if (currentView === 'login') {
+                return (
+                    <div className="min-h-screen flex items-center justify-center p-4 bg-indigo-50 hide-on-print">
+                        <div className="bg-white p-10 rounded-3xl shadow-2xl text-center max-w-md w-full border-t-8 border-indigo-600 relative">
+                            <div className="text-8xl mb-6">🏃‍♂️</div>
+                            <h1 className="text-3xl font-black text-slate-800 mb-2">泰雅語體能測驗營</h1>
+                            <p className="text-slate-500 mb-8 font-bold">第三階 第五課：smlokah hi</p>
+                            
+                            <input 
+                                type="text" 
+                                placeholder="請輸入你的姓名" 
+                                value={userName}
+                                onChange={(e) => { setUserName(e.target.value); setNameError(''); }}
+                                className="w-full text-2xl p-4 border-4 border-indigo-100 rounded-2xl mb-2 text-center focus:outline-none focus:border-indigo-400 font-bold"
+                            />
+                            
+                            <div className="h-8 mb-4">
+                                {nameError && <p className="text-red-500 font-bold animate-pulse">{nameError}</p>}
+                            </div>
+
+                            <button 
+                                onClick={handleStartClick}
+                                className={`w-full text-2xl font-bold py-4 rounded-2xl shadow-lg transition-transform active:scale-95 ${userName.trim() ? 'bg-indigo-600 text-white hover:bg-indigo-700' : 'bg-gray-300 text-gray-500 cursor-not-allowed'}`}
+                            >
+                                開始測驗
+                            </button>
+
+                            <div className="mt-8 border-t-2 border-slate-100 pt-6">
+                                <button 
+                                    onClick={() => setCurrentView('teacher_login')}
+                                    className="text-slate-400 hover:text-indigo-600 font-bold transition-colors text-sm"
+                                >
+                                    👨‍🏫 進入老師專區 (查看全班成績)
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                );
+            }
+
+            // 老師專區密碼驗證畫面
+            if (currentView === 'teacher_login') {
+                const handlePasswordSubmit = () => {
+                    if (teacherPassword === '660828') {
+                        setTeacherPassword('');
+                        setCurrentView('teacher');
+                    } else {
+                        alert('⚠️ 密碼錯誤！將返回測驗首頁。');
+                        setTeacherPassword('');
+                        setCurrentView('login');
+                    }
+                };
+
+                return (
+                    <div className="min-h-screen flex items-center justify-center p-4 bg-indigo-50 hide-on-print">
+                        <div className="bg-white p-10 rounded-3xl shadow-2xl text-center max-w-md w-full border-t-8 border-indigo-600 relative">
+                            <div className="text-6xl mb-6">🔒</div>
+                            <h1 className="text-3xl font-black text-slate-800 mb-2">老師專區</h1>
+                            <p className="text-slate-500 mb-8 font-bold">請輸入專屬密碼以查看學生成績</p>
+                            
+                            <input 
+                                type="password" 
+                                placeholder="請輸入密碼" 
+                                value={teacherPassword}
+                                onChange={(e) => setTeacherPassword(e.target.value)}
+                                onKeyDown={(e) => e.key === 'Enter' && handlePasswordSubmit()}
+                                className="w-full text-2xl p-4 border-4 border-indigo-100 rounded-2xl mb-8 text-center focus:outline-none focus:border-indigo-400 font-bold tracking-widest"
+                            />
+
+                            <div className="flex gap-4">
+                                <button 
+                                    onClick={() => {
+                                        setTeacherPassword('');
+                                        setCurrentView('login');
+                                    }}
+                                    className="w-1/3 text-xl font-bold py-4 rounded-2xl shadow-sm bg-slate-200 text-slate-700 hover:bg-slate-300 transition-transform active:scale-95"
+                                >
+                                    取消
+                                </button>
+                                <button 
+                                    onClick={handlePasswordSubmit}
+                                    className="w-2/3 text-xl font-bold py-4 rounded-2xl shadow-lg bg-indigo-600 text-white hover:bg-indigo-700 transition-transform active:scale-95"
+                                >
+                                    確認進入
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                );
+            }
+
+            return (
+                <div className="min-h-screen max-w-4xl mx-auto p-4 flex flex-col">
+                    {/* 頂部導覽列 */}
+                    {currentView !== 'menu' && currentView !== 'results' && currentView !== 'teacher' && (
+                        <div className="flex justify-between items-center bg-white rounded-2xl p-4 shadow-sm mb-6 border-b-4 border-indigo-200 hide-on-print">
+                            <button onClick={() => setCurrentView('menu')} className="bg-slate-100 text-slate-700 px-6 py-2 rounded-lg text-lg font-bold hover:bg-slate-200 active:scale-95 transition-transform">
+                                ⬅ 離開測驗
+                            </button>
+                            <h1 className="text-xl md:text-2xl font-extrabold text-indigo-800 tracking-wide">
+                                {currentView === 'vocab' && '🎯 詞彙測驗 (5題/每題6分)'}
+                                {currentView === 'text' && '🧩 句型測驗 (5題/每題6分)'}
+                                {currentView === 'dragdrop' && '💪 克漏字實戰 (共5格/每格8分)'}
+                            </h1>
+                            <div className="w-24 text-right font-bold text-indigo-600">{userName}</div>
+                        </div>
+                    )}
+
+                    <div className="flex-grow flex flex-col justify-center">
+                        {currentView === 'teacher' && <TeacherDashboard goHome={() => setCurrentView('login')} user={user} />}
+                        {currentView === 'menu' && (
+                            <MainMenu 
+                                setView={setCurrentView} 
+                                userName={userName} 
+                                completed={completed}
+                                totalScore={scores.vocab + scores.text + scores.dragdrop}
+                            />
+                        )}
+                        {currentView === 'vocab' && <VocabPractice onComplete={(score, data) => handleLevelComplete('vocab', score, data)} />}
+                        {currentView === 'text' && <TextPractice onComplete={(score, data) => handleLevelComplete('text', score, data)} />}
+                        {currentView === 'dragdrop' && <DragDropPractice onComplete={(score, data) => handleLevelComplete('dragdrop', score, data)} />}
+                        {currentView === 'results' && <ResultsView goHome={() => setCurrentView('menu')} scores={scores} details={details} userName={userName} />}
+                    </div>
+                </div>
+            );
+        }
+
+        // ---------------- 首頁選單組件 ----------------
+        function MainMenu({ setView, userName, completed, totalScore }) {
+            const allDone = completed.vocab && completed.text && completed.dragdrop;
+
+            return (
+                <div className="text-center space-y-8 hide-on-print">
+                    <div className="bg-white p-8 md:p-12 rounded-3xl shadow-xl border-t-8 border-indigo-500 relative overflow-hidden">
+                        <div className="absolute top-4 right-6 text-right">
+                            <p className="text-slate-500 font-bold">挑戰者</p>
+                            <p className="text-2xl font-black text-indigo-700">{userName}</p>
+                        </div>
+                        <div className="text-6xl mb-4 mt-6">🏆</div>
+                        <h1 className="text-4xl md:text-5xl font-black text-slate-800 mb-2">泰雅語測驗總部</h1>
+                        <p className="text-xl text-indigo-600 mb-6 font-bold">smlokah hi (運動 / 鍛鍊身體)</p>
+                        
+                        {allDone ? (
+                            <div className="bg-indigo-50 border-4 border-indigo-200 rounded-2xl p-6 mt-4 inline-block">
+                                <p className="text-2xl font-bold text-indigo-800 mb-2">任務全部完成！成績已送出</p>
+                                <button onClick={() => setView('results')} className="bg-indigo-600 text-white text-2xl font-bold px-10 py-4 rounded-xl shadow-lg active:scale-95 animate-pulse">
+                                    查看你的專屬成績單
+                                </button>
+                            </div>
+                        ) : (
+                            <p className="text-slate-500 font-bold bg-slate-100 py-2 px-6 rounded-full inline-block">請完成下方三個測驗關卡 (滿分100分)</p>
+                        )}
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                        <MenuButton 
+                            title="1. 詞彙測驗" desc="隨機 5 題 / 30分" icon="🎯" color="violet" 
+                            isCompleted={completed.vocab} onClick={() => setView('vocab')} 
+                        />
+                        <MenuButton 
+                            title="2. 句型挑戰" desc="隨機 5 題 / 30分" icon="🧩" color="fuchsia" 
+                            isCompleted={completed.text} onClick={() => setView('text')} 
+                        />
+                        <MenuButton 
+                            title="3. 課文實戰" desc="拖拉填空 / 40分" icon="💪" color="indigo" 
+                            isCompleted={completed.dragdrop} onClick={() => setView('dragdrop')} 
+                        />
+                    </div>
+                </div>
+            );
+        }
+
+        function MenuButton({ title, desc, icon, color, isCompleted, onClick }) {
+            const colorClasses = {
+                violet: 'hover:border-violet-400 group-hover:bg-violet-100',
+                fuchsia: 'hover:border-fuchsia-400 group-hover:bg-fuchsia-100',
+                indigo: 'hover:border-indigo-400 group-hover:bg-indigo-100'
+            };
+
+            return (
+                <button 
+                    onClick={onClick} 
+                    disabled={isCompleted}
+                    className={`bg-white border-2 border-slate-200 p-8 rounded-2xl shadow-md flex flex-col items-center justify-center transform transition-all group ${isCompleted ? 'opacity-50 cursor-not-allowed bg-slate-50' : `hover:-translate-y-1 hover:shadow-xl active:scale-95 ${colorClasses[color].split(' ')[0]}`}`}
+                >
+                    <div className={`w-20 h-20 rounded-2xl flex items-center justify-center mb-4 transition-colors ${isCompleted ? 'bg-slate-200' : `bg-${color}-50 ${colorClasses[color].split(' ')[1]}`}`}>
+                        <span className="text-4xl">{isCompleted ? '✔️' : icon}</span>
+                    </div>
+                    <span className="text-xl font-bold text-slate-700">{title}</span>
+                    <span className={`text-sm mt-2 font-bold px-3 py-1 rounded-full ${isCompleted ? 'bg-green-100 text-green-700' : 'bg-slate-100 text-slate-500'}`}>
+                        {isCompleted ? '已完成' : desc}
+                    </span>
+                </button>
+            );
+        }
+
+        // ---------------- 關卡 1：生字測驗 (5題, 每題6分, 每題10秒) ----------------
+        function VocabPractice({ onComplete }) {
+            const [currentIndex, setCurrentIndex] = useState(0);
+            const [questions] = useState(() => [...allVocabData].sort(() => Math.random() - 0.5).slice(0, 5));
+            const [options, setOptions] = useState([]);
+            
+            const [feedback, setFeedback] = useState(null);
+            const [timeLeft, setTimeLeft] = useState(10);
+            const [isChecking, setIsChecking] = useState(false);
+            
+            const [score, setScore] = useState(0);
+            const [details, setDetails] = useState([]);
+
+            const currentWord = questions[currentIndex];
+
+            useEffect(() => {
+                if (currentIndex >= questions.length) return;
+                let wrongs = allVocabData.filter(v => v.id !== currentWord.id).sort(() => 0.5 - Math.random());
+                let newOptions = [currentWord, wrongs[0], wrongs[1]].sort(() => 0.5 - Math.random());
+                setOptions(newOptions);
+                setTimeLeft(10);
+                setIsChecking(false);
+                setFeedback(null);
+            }, [currentIndex, questions]);
+
+            useEffect(() => {
+                if (isChecking || currentIndex >= questions.length) return;
+                if (timeLeft === 0) {
+                    handleSelect(null);
+                    return;
+                }
+                const timerId = setInterval(() => setTimeLeft(t => t - 1), 1000);
+                return () => clearInterval(timerId);
+            }, [timeLeft, isChecking, currentIndex]);
+
+            const handleSelect = (selectedWord) => {
+                if (isChecking) return;
+                setIsChecking(true);
+
+                const isCorrect = selectedWord && selectedWord.id === currentWord.id;
+                const earned = isCorrect ? 6 : 0; // 改為每題 6 分
+                
+                if (isCorrect) {
+                    setFeedback('correct');
+                    setScore(s => s + 6);
+                } else {
+                    setFeedback('wrong');
+                }
+
+                setDetails(prev => [...prev, {
+                    question: currentWord.zh,
+                    correctAnswer: currentWord.atayal,
+                    userAnswer: selectedWord ? selectedWord.atayal : '未作答(超時)',
+                    isCorrect: isCorrect,
+                    points: earned
+                }]);
+
+                setTimeout(() => {
+                    if (currentIndex < questions.length - 1) {
+                        setCurrentIndex(prev => prev + 1);
+                    } else {
+                        onComplete(score + earned, [...details, { question: currentWord.zh, correctAnswer: currentWord.atayal, userAnswer: selectedWord ? selectedWord.atayal : '未作答(超時)', isCorrect, points: earned }]);
+                    }
+                }, 1000);
+            };
+
+            if (currentIndex >= questions.length) return null; 
+
+            return (
+                <div className="flex flex-col items-center hide-on-print">
+                    <div className="w-full flex justify-between items-center mb-4 px-4 text-slate-500 font-bold">
+                        <span>進度：{currentIndex + 1} / 5</span>
+                        <span className={`text-2xl ${timeLeft <= 3 ? 'animate-pulse-red' : ''}`}>⏱️ {timeLeft} 秒</span>
+                        <span>分數：{score} / 30</span>
+                    </div>
+
+                    <div className="w-full bg-slate-200 rounded-full h-3 mb-8">
+                        <div className="bg-violet-500 h-3 rounded-full transition-all duration-500" style={{ width: `${((currentIndex) / questions.length) * 100}%` }}></div>
+                    </div>
+
+                    <div className="bg-white w-full text-center p-12 rounded-2xl shadow border border-slate-100 mb-8 relative">
+                        <div className="text-7xl mb-6 opacity-90">{currentWord.icon}</div>
+                        <p className="text-slate-400 text-lg mb-2 font-bold tracking-widest uppercase">Target Word</p>
+                        <h2 className="text-5xl font-extrabold text-slate-800">{currentWord.zh}</h2>
+                        
+                        {feedback === 'correct' && <div className="absolute inset-0 flex items-center justify-center bg-white/90 rounded-2xl z-10 backdrop-blur-sm"><span className="text-8xl animate-pop text-green-500">✔️</span></div>}
+                        {feedback === 'wrong' && <div className="absolute inset-0 flex items-center justify-center bg-white/90 rounded-2xl z-10 backdrop-blur-sm"><span className="text-8xl animate-shake text-red-500">✖️</span></div>}
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-6 w-full">
+                        {options.map((opt, idx) => (
+                            <button key={idx} onClick={() => handleSelect(opt)} className={`text-2xl md:text-3xl font-bold py-8 px-4 rounded-xl shadow-sm border-2 border-slate-200 transform active:scale-95 transition-all ${isChecking ? 'pointer-events-none' : ''} bg-slate-50 text-slate-700 hover:bg-violet-50 hover:border-violet-400 hover:text-violet-700`}>
+                                {opt.atayal}
+                            </button>
+                        ))}
+                    </div>
+                </div>
+            );
+        }
+
+        // ---------------- 關卡 2：句型測驗 (5題, 每題6分, 每題10秒) ----------------
+        function TextPractice({ onComplete }) {
+            const [currentIndex, setCurrentIndex] = useState(0);
+            const [questions] = useState(() => [...textData].sort(() => Math.random() - 0.5));
+            const [options, setOptions] = useState([]);
+            
+            const [feedback, setFeedback] = useState(null);
+            const [timeLeft, setTimeLeft] = useState(10);
+            const [isChecking, setIsChecking] = useState(false);
+            
+            const [score, setScore] = useState(0);
+            const [details, setDetails] = useState([]);
+
+            const currentText = questions[currentIndex];
+
+            useEffect(() => {
+                if (currentIndex >= questions.length) return;
+                setOptions([...currentText.options].sort(() => Math.random() - 0.5));
+                setTimeLeft(10);
+                setIsChecking(false);
+                setFeedback(null);
+            }, [currentIndex, questions]);
+
+            useEffect(() => {
+                if (isChecking || currentIndex >= questions.length) return;
+                if (timeLeft === 0) {
+                    handleSelect(null);
+                    return;
+                }
+                const timerId = setInterval(() => setTimeLeft(t => t - 1), 1000);
+                return () => clearInterval(timerId);
+            }, [timeLeft, isChecking, currentIndex]);
+
+            const handleSelect = (selectedWord) => {
+                if (isChecking) return;
+                setIsChecking(true);
+
+                const isCorrect = selectedWord === currentText.answer;
+                const earned = isCorrect ? 6 : 0; // 改為每題 6 分
+                
+                if (isCorrect) {
+                    setFeedback('correct');
+                    setScore(s => s + 6);
+                } else {
+                    setFeedback('wrong');
+                }
+
+                setDetails(prev => [...prev, {
+                    question: currentText.zh,
+                    correctAnswer: currentText.answer,
+                    userAnswer: selectedWord || '未作答(超時)',
+                    isCorrect: isCorrect,
+                    points: earned
+                }]);
+
+                setTimeout(() => {
+                    if (currentIndex < questions.length - 1) {
+                        setCurrentIndex(prev => prev + 1);
+                    } else {
+                        onComplete(score + earned, [...details, { question: currentText.zh, correctAnswer: currentText.answer, userAnswer: selectedWord || '未作答(超時)', isCorrect, points: earned }]);
+                    }
+                }, 1000);
+            };
+
+            if (currentIndex >= questions.length) return null;
+
+            return (
+                <div className="flex flex-col items-center hide-on-print">
+                    <div className="w-full flex justify-between items-center mb-4 px-4 text-slate-500 font-bold">
+                        <span>進度：{currentIndex + 1} / 5</span>
+                        <span className={`text-2xl ${timeLeft <= 3 ? 'animate-pulse-red' : ''}`}>⏱️ {timeLeft} 秒</span>
+                        <span>分數：{score} / 30</span>
+                    </div>
+
+                    <div className="w-full bg-slate-200 rounded-full h-3 mb-8">
+                        <div className="bg-fuchsia-500 h-3 rounded-full transition-all duration-500" style={{ width: `${((currentIndex) / questions.length) * 100}%` }}></div>
+                    </div>
+
+                    <div className="bg-white w-full text-center p-8 md:p-14 rounded-2xl shadow border border-slate-100 mb-8 relative">
+                        <h3 className="text-xl md:text-2xl text-slate-400 mb-8 font-bold tracking-wider">{currentText.zh}</h3>
+                        <div className="flex flex-wrap justify-center items-center gap-3 md:gap-4">
+                            {currentText.parts.map((part, idx) => {
+                                if (part === '_____') {
+                                    return (
+                                        <span key={idx} className={`inline-block border-b-4 border-dashed min-w-[120px] md:min-w-[160px] text-center mx-2 pb-1 ${feedback === 'correct' ? 'border-fuchsia-500 text-fuchsia-600' : 'border-slate-300'}`}>
+                                            <span className="text-3xl md:text-4xl font-bold tracking-wide">{feedback === 'correct' ? currentText.answer : '\u00A0'}</span>
+                                        </span>
+                                    );
+                                }
+                                return <span key={idx} className="text-3xl md:text-4xl font-bold text-slate-700 tracking-wide">{part}</span>;
+                            })}
+                        </div>
+                        {feedback === 'correct' && <div className="absolute inset-0 flex items-center justify-center bg-white/80 rounded-2xl z-10 pointer-events-none backdrop-blur-sm"><span className="text-8xl animate-pop text-fuchsia-500">⭐</span></div>}
+                        {feedback === 'wrong' && <div className="absolute inset-0 flex items-center justify-center bg-white/80 rounded-2xl z-10 pointer-events-none backdrop-blur-sm"><span className="text-8xl animate-shake text-red-500">✖️</span></div>}
+                    </div>
+
+                    <div className="flex flex-wrap justify-center gap-4 md:gap-6 w-full">
+                        {options.map((opt, idx) => (
+                            <button key={idx} onClick={() => handleSelect(opt)} className={`text-2xl md:text-3xl font-bold py-6 px-8 rounded-xl shadow-sm border-2 border-slate-200 transform active:scale-95 transition-all flex-grow md:flex-grow-0 ${isChecking ? 'pointer-events-none' : ''} bg-slate-50 text-slate-700 hover:bg-fuchsia-50 hover:border-fuchsia-400 hover:text-fuchsia-700`}>
+                                {opt}
+                            </button>
+                        ))}
+                    </div>
+                </div>
+            );
+        }
+
+        // ---------------- 關卡 3：克漏字實戰 (5格, 每格8分, 共40分, 限5分鐘) ----------------
+        function DragDropPractice({ onComplete }) {
+            const [blanks, setBlanks] = useState(dragDropSentences.map(s => ({ ...s, currentWord: null })));
+            const [wordBank, setWordBank] = useState([...initialWordBank].sort(() => Math.random() - 0.5));
+            const [selectedWord, setSelectedWord] = useState(null);
+            
+            const [timeLeft, setTimeLeft] = useState(300); // 5分鐘 = 300秒
+            const [isSubmitting, setIsSubmitting] = useState(false);
+
+            useEffect(() => {
+                if (isSubmitting) return;
+                if (timeLeft === 0) {
+                    submitExam();
+                    return;
+                }
+                const timerId = setInterval(() => setTimeLeft(t => t - 1), 1000);
+                return () => clearInterval(timerId);
+            }, [timeLeft, isSubmitting]);
+
+            // 格式化時間 mm:ss
+            const formatTime = (seconds) => {
+                const m = Math.floor(seconds / 60).toString().padStart(2, '0');
+                const s = (seconds % 60).toString().padStart(2, '0');
+                return `${m}:${s}`;
+            };
+
+            const submitExam = () => {
+                setIsSubmitting(true);
+                let score = 0;
+                let details = [];
+
+                blanks.forEach(b => {
+                    const isCorrect = b.currentWord === b.answer;
+                    const pts = isCorrect ? 8 : 0; // 改為每格 8 分
+                    score += pts;
+                    details.push({
+                        question: `填空: ${b.pre}[___]${b.post}`,
+                        correctAnswer: b.answer,
+                        userAnswer: b.currentWord || '未填寫',
+                        isCorrect: isCorrect,
+                        points: pts
+                    });
+                });
+
+                setTimeout(() => {
+                    onComplete(score, details);
+                }, 500);
+            };
+
+            // 拖曳與點擊邏輯
+            const handleDragStart = (e, word) => { e.dataTransfer.setData("text/plain", word); setSelectedWord(word); };
+            const handleDragOver = (e) => { e.preventDefault(); };
+            const handleDrop = (e, targetId) => { e.preventDefault(); fillBlank(targetId, e.dataTransfer.getData("text/plain")); };
+            const handleWordClick = (word) => setSelectedWord(word === selectedWord ? null : word);
+            const handleBlankClick = (targetId) => {
+                if (selectedWord) { fillBlank(targetId, selectedWord); } 
+                else {
+                    const tb = blanks.find(b => b.id === targetId);
+                    if (tb.currentWord) {
+                        setWordBank(prev => [...prev, tb.currentWord]);
+                        setBlanks(prev => prev.map(b => b.id === targetId ? { ...b, currentWord: null } : b));
+                    }
+                }
+            };
+            const fillBlank = (targetId, word) => {
+                if (!word) return;
+                const tb = blanks.find(b => b.id === targetId);
+                const oldWord = tb.currentWord;
+                setBlanks(prev => prev.map(b => b.id === targetId ? { ...b, currentWord: word } : b));
+                setWordBank(prev => {
+                    let nb = prev.filter(w => w !== word);
+                    if (oldWord) nb.push(oldWord);
+                    return nb;
+                });
+                setSelectedWord(null);
+            };
+
+            const allFilled = blanks.every(b => b.currentWord !== null);
+
+            return (
+                <div className="flex flex-col items-center hide-on-print">
+                    <div className="w-full flex justify-between items-center mb-4 px-4 text-slate-500 font-bold">
+                        <span>總分：40分</span>
+                        <span className={`text-3xl font-mono bg-white px-6 py-2 rounded-xl shadow-sm ${timeLeft <= 60 ? 'text-red-500 animate-pulse' : 'text-indigo-600'}`}>
+                            ⏳ {formatTime(timeLeft)}
+                        </span>
+                        <span>每格8分</span>
+                    </div>
+
+                    <div className="bg-white w-full p-8 md:p-12 rounded-2xl shadow-md border border-slate-200 mb-8 flex flex-col gap-6 text-left">
+                        {blanks.map((sentence) => (
+                            <div key={sentence.id} className="text-2xl md:text-3xl font-bold text-slate-700 leading-relaxed flex flex-wrap items-center">
+                                {sentence.pre && <span className="mr-2">{sentence.pre}</span>}
+                                <div 
+                                    onDragOver={handleDragOver}
+                                    onDrop={(e) => handleDrop(e, sentence.id)}
+                                    onClick={() => handleBlankClick(sentence.id)}
+                                    className={`inline-flex items-center justify-center min-w-[120px] md:min-w-[160px] h-12 md:h-14 mx-2 border-b-4 border-dashed rounded-lg cursor-pointer transition-all
+                                        ${sentence.currentWord ? 'border-indigo-500 bg-indigo-50 text-indigo-700' : 'border-slate-300 bg-slate-50 text-slate-400'}
+                                        ${selectedWord && !sentence.currentWord ? 'ring-4 ring-indigo-200 ring-opacity-50' : ''}
+                                    `}
+                                >
+                                    {sentence.currentWord || '\u00A0'}
+                                </div>
+                                {sentence.post && <span className="ml-2">{sentence.post}</span>}
+                            </div>
+                        ))}
+                    </div>
+
+                    <div className="w-full bg-white p-6 rounded-2xl border-2 border-slate-200 shadow-sm min-h-[120px] flex flex-wrap justify-center gap-4 items-center mb-8">
+                        {wordBank.length === 0 && <p className="text-xl text-slate-400 font-bold">單字已全數填入！請檢查後交卷！</p>}
+                        {wordBank.map((word, idx) => (
+                            <div
+                                key={idx} draggable="true"
+                                onDragStart={(e) => handleDragStart(e, word)}
+                                onClick={() => handleWordClick(word)}
+                                className={`text-2xl font-bold py-3 px-6 rounded-xl shadow-sm cursor-pointer transform active:scale-95 transition-all
+                                    ${selectedWord === word ? 'bg-indigo-500 text-white ring-4 ring-indigo-200 scale-110' : 'bg-slate-100 text-slate-700 border border-slate-200 hover:bg-indigo-50 hover:border-indigo-300'}
+                                `}
+                            >
+                                {word}
+                            </div>
+                        ))}
+                    </div>
+
+                    <button 
+                        onClick={submitExam}
+                        className={`w-full max-w-md py-4 text-2xl font-bold rounded-full shadow-lg transition-transform active:scale-95 ${allFilled ? 'bg-green-500 text-white hover:bg-green-600 animate-bounce' : 'bg-indigo-500 text-white hover:bg-indigo-600'}`}
+                    >
+                        {allFilled ? '確認交卷' : '提早交卷'}
+                    </button>
+                </div>
+            );
+        }
+
+        // ---------------- 成績單頁面 ----------------
+        function ResultsView({ goHome, scores, details, userName }) {
+            const totalScore = scores.vocab + scores.text + scores.dragdrop;
+            
+            const renderTable = (data) => (
+                <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse min-w-[500px]">
+                        <thead>
+                            <tr className="bg-indigo-50 text-indigo-800 border-b-2 border-indigo-200">
+                                <th className="p-3 font-bold rounded-tl-lg">題目</th>
+                                <th className="p-3 font-bold text-center">你的答案</th>
+                                <th className="p-3 font-bold text-center">正確答案</th>
+                                <th className="p-3 font-bold text-center rounded-tr-lg">結果</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {data.map((row, idx) => (
+                                <tr key={idx} className="border-b border-slate-100 hover:bg-slate-50">
+                                    <td className="p-3 text-slate-700 font-medium">{row.question}</td>
+                                    <td className={`p-3 text-center font-bold ${row.isCorrect ? 'text-green-600' : 'text-red-500'}`}>{row.userAnswer}</td>
+                                    <td className="p-3 text-center font-bold text-indigo-600">{row.correctAnswer}</td>
+                                    <td className="p-3 text-center text-xl">{row.isCorrect ? '✅' : '❌'}</td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+            );
+
+            return (
+                <div className="bg-white rounded-3xl shadow-xl overflow-hidden border-4 border-indigo-100 mb-8 hide-on-print">
+                    <div className="bg-indigo-600 p-8 text-center text-white">
+                        <h1 className="text-4xl font-black mb-2">測驗成績單</h1>
+                        <p className="text-xl opacity-90 mb-6">受測者：{userName}</p>
+                        <div className="inline-block bg-white text-indigo-700 px-10 py-6 rounded-3xl shadow-inner">
+                            <p className="text-lg font-bold text-slate-500 mb-1">總分</p>
+                            <p className="text-7xl font-black">{totalScore}<span className="text-3xl text-slate-400 ml-2">/ 100</span></p>
+                        </div>
+                    </div>
+
+                    <div className="p-6 md:p-10 space-y-10">
+                        <section>
+                            <div className="flex justify-between items-end mb-4">
+                                <h2 className="text-2xl font-bold text-slate-800 border-l-8 border-violet-500 pl-4">1. 詞彙測驗</h2>
+                                <span className="text-xl font-black text-violet-600">{scores.vocab} / 30 分</span>
+                            </div>
+                            {renderTable(details.vocab)}
+                        </section>
+
+                        <section>
+                            <div className="flex justify-between items-end mb-4">
+                                <h2 className="text-2xl font-bold text-slate-800 border-l-8 border-fuchsia-500 pl-4">2. 句型挑戰</h2>
+                                <span className="text-xl font-black text-fuchsia-600">{scores.text} / 30 分</span>
+                            </div>
+                            {renderTable(details.text)}
+                        </section>
+
+                        <section>
+                            <div className="flex justify-between items-end mb-4">
+                                <h2 className="text-2xl font-bold text-slate-800 border-l-8 border-indigo-500 pl-4">3. 課文實戰</h2>
+                                <span className="text-xl font-black text-indigo-600">{scores.dragdrop} / 40 分</span>
+                            </div>
+                            {renderTable(details.dragdrop)}
+                        </section>
+
+                        <div className="text-center pt-8 border-t-2 border-slate-100">
+                            <button onClick={() => window.location.reload()} className="bg-indigo-600 text-white px-10 py-4 rounded-xl text-xl font-bold shadow-lg hover:bg-indigo-700 active:scale-95 transition-transform">
+                                重新測驗 / 切換帳號
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
